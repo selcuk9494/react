@@ -5216,30 +5216,32 @@ export class ReportsService {
     try {
       const paymentQuery = `
         SELECT
+          to_char(o.raptar::date, 'YYYY-MM-DD') as tarih,
           o.kasa,
           COUNT(DISTINCT o.adsno)::int as tc,
           COALESCE(SUM(COALESCE(o.otutar, 0)), 0) as toplam
         FROM ads_odeme o
-        WHERE o.raptar >= $1 AND o.raptar < $2
-        GROUP BY o.kasa
-        ORDER BY o.kasa ASC
+        WHERE o.kasa = ANY($3)
+          AND o.raptar >= $1 AND o.raptar < $2
+        GROUP BY o.raptar::date, o.kasa
+        ORDER BY o.raptar::date DESC, o.kasa ASC
       `;
       const paymentRows = await this.db.executeQuery(pool, paymentQuery, [
         w.startTs,
         w.endTs,
+        kasa_nos,
       ]);
 
       if (paymentRows && paymentRows.length > 0) {
-        const total = paymentRows.reduce(
-          (acc, r) => acc + (Number(r.toplam) || 0),
-          0,
-        );
-        let missingClosed = 0;
+        const missingByKey = new Map<string, number>();
         try {
           const missingRows = await this.db.executeQuery(
             pool,
             `
-              SELECT COALESCE(SUM(COALESCE(a.tutar, 0)), 0) as tutar
+              SELECT
+                to_char(a.raptar::date, 'YYYY-MM-DD') as tarih,
+                a.kasa,
+                COALESCE(SUM(COALESCE(a.tutar, 0)), 0) as tutar
               FROM ads_adisyon a
               WHERE a.kasa = ANY($3)
                 AND a.raptar >= $1::date AND a.raptar < ($2::date + interval '1 day')
@@ -5250,23 +5252,54 @@ export class ReportsService {
                     AND COALESCE(o.adtur, 0) = COALESCE(a.adtur, 0)
                     AND o.raptar IS NOT DISTINCT FROM a.raptar
                 )
+              GROUP BY a.raptar::date, a.kasa
             `,
             [startDateOnly, endDateOnly, kasa_nos],
           );
-          missingClosed = Number(missingRows?.[0]?.tutar) || 0;
+          for (const row of missingRows || []) {
+            const key = `${row.tarih}:${row.kasa}`;
+            missingByKey.set(key, Number(row.tutar) || 0);
+          }
         } catch {}
-        return {
-          period: { start: startDateOnly, end: endDateOnly },
-          count: paymentRows.length,
-          totals: { nakit: 0, kredi_karti: 0, yemek_karti: 0, diger: 0, toplam: total + missingClosed },
-          rows: paymentRows.map((r) => ({
-            id: `${startDateOnly}:${r.kasa}`,
-            tarih: startDateOnly,
+
+        const rows = paymentRows.map((r) => {
+          const key = `${r.tarih}:${r.kasa}`;
+          const extra = missingByKey.get(key) || 0;
+          missingByKey.delete(key);
+          const tutar = (Number(r.toplam) || 0) + extra;
+          return {
+            id: key,
+            tarih: r.tarih,
             kasa: r.kasa,
             tc: r.tc,
-            tutar: (Number(r.toplam) || 0).toFixed(2),
+            tutar: tutar.toFixed(2),
             aciklama: `Kasa: ${r.kasa} (İşlem: ${r.tc || 0})`,
-          })),
+          };
+        });
+        for (const [key, extra] of missingByKey) {
+          if (!extra) continue;
+          const sep = key.lastIndexOf(':');
+          const tarih = key.slice(0, sep);
+          const kasa = key.slice(sep + 1);
+          rows.push({
+            id: key,
+            tarih,
+            kasa,
+            tc: 0,
+            tutar: extra.toFixed(2),
+            aciklama: `Kasa: ${kasa} (İşlem: 0)`,
+          });
+        }
+        rows.sort((a, b) => {
+          if (a.tarih === b.tarih) return Number(a.kasa) - Number(b.kasa);
+          return a.tarih < b.tarih ? 1 : -1;
+        });
+        const total = rows.reduce((acc, r) => acc + (Number(r.tutar) || 0), 0);
+        return {
+          period: { start: startDateOnly, end: endDateOnly },
+          count: rows.length,
+          totals: { nakit: 0, kredi_karti: 0, yemek_karti: 0, diger: 0, toplam: total },
+          rows,
           source: 'ads_odeme',
         };
       }
