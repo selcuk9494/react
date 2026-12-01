@@ -48,6 +48,7 @@ interface DashboardData {
   acik_adisyon_adet: number;
   kapali_adisyon_adet: number;
   iptal_adet: number;
+  _branch_id?: number | null;
   dagilim?: {
     paket: {
       acik_adet: number;
@@ -258,6 +259,13 @@ export default function Dashboard() {
   const prevPeriodRef = useRef(period);
   const prevBranchRef = useRef(user?.selected_branch);
   const [isDataLoading, setIsDataLoading] = useState(true);
+  const branchIdx = user?.selected_branch ?? 0;
+  const branchId = user?.selected_branch_id ?? user?.branches?.[branchIdx]?.id ?? null;
+  const [paintedBranchId, setPaintedBranchId] = useState<number | null>(branchId);
+  if (paintedBranchId !== branchId) {
+    setPaintedBranchId(branchId);
+    setData(null);
+  }
 
   useEffect(() => {
     if (!token && !loading) {
@@ -277,8 +285,6 @@ export default function Dashboard() {
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
-    const branchIdx = user?.selected_branch ?? 0;
-    const branchId = user?.selected_branch_id ?? user?.branches?.[branchIdx]?.id;
     const branchChanged = prevBranchRef.current !== branchIdx;
     const periodChanged = prevPeriodRef.current !== period;
     const snapKey = `dashboard_snap_v2_${branchId ?? 'none'}_${period}_${customStartDate || ''}_${customEndDate || ''}`;
@@ -290,10 +296,8 @@ export default function Dashboard() {
         const raw = window.localStorage.getItem(snapKey);
         if (raw) {
           const snap = JSON.parse(raw);
-          const snapBranch = snap?._branch_id;
-          const snapMatches =
-            snapBranch == null || String(snapBranch) === String(branchId ?? '');
-          if (snap && typeof snap === 'object' && snapMatches) {
+          const snapMatches = String(snap?._branch_id ?? '') === String(branchId ?? '');
+          if (snap && typeof snap === 'object' && snapMatches && branchId != null) {
             setData(snap);
             hadSnap = true;
             setIsOffline(false);
@@ -337,7 +341,7 @@ export default function Dashboard() {
         setIsOffline(true);
         return;
       }
-      setData(payload);
+      setData({ ...payload, _branch_id: branchId });
       setIsOffline(false);
       try {
         window.localStorage.setItem(
@@ -414,7 +418,7 @@ export default function Dashboard() {
     return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(val);
   };
 
-  const showPlaceholder = !data;
+  const showPlaceholder = !data || String(data._branch_id ?? '') !== String(branchId ?? '');
   const renderMoney = (val: number) => (showPlaceholder ? '...' : formatCurrency(val || 0));
   const renderCount = (val: number) => (showPlaceholder ? '...' : String(val || 0));
 
