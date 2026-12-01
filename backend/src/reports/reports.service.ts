@@ -2625,7 +2625,6 @@ export class ReportsService {
     if (!userId || !branchId) return null;
     try {
       const pool = this.db.getMainPool();
-      await this.db.ensureUserBranchAssignmentsSchema();
       const rows = await this.db.executeQuery(
         pool,
         `SELECT b.*,
@@ -2710,28 +2709,20 @@ export class ReportsService {
         ? `custom:${startDate}:${endDate}`
         : period || 'today';
 
-    // 1) PG snapshot once — eski olsa bile hemen don (stale-while-revalidate)
+    // Hazir kayit varsa tek okuma ile don. Kullanici istegi subeye baglanmaz
+    // ve arkada canli sorgu baslatmaz; ikisi de fonksiyonu saniyelerce acik tutar.
+    // Kaydi sube ajani yazar.
     const forceLive = !!options?.forceLive;
     const SNAP_FRESH_MS = 90_000;
-    const SNAP_MAX_AGE_MS = 2 * 60 * 60 * 1000;
     if (!forceLive && branchId > 0) {
       const snap = await this.db.getDashboardSnapshot(branchId, snapPeriod);
-      if (snap?.payload && snap.ageMs < SNAP_MAX_AGE_MS) {
-        const stale = snap.ageMs > SNAP_FRESH_MS;
-        const payload = {
+      if (snap?.payload) {
+        return {
           ...snap.payload,
           _snapshot: true,
           _snapshot_age_ms: snap.ageMs,
-          _snapshot_stale: stale,
+          _snapshot_stale: snap.ageMs > SNAP_FRESH_MS,
         };
-        await this.cache.set(cacheKey, payload, Math.min(cacheTTL, 45));
-        // Arka planda tazele — kullaniciyi bekletme
-        if (stale) {
-          void this.refreshDashboardSnapshotForBranch(branchId, snapPeriod).catch(
-            () => {},
-          );
-        }
-        return payload;
       }
     }
 

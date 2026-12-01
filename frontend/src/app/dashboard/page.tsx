@@ -361,19 +361,6 @@ export default function Dashboard() {
           window.clearTimeout(slowTimer);
         }
 
-        window.setTimeout(async () => {
-          if (reqIdRef.current !== myId || abortController.signal.aborted) return;
-          try {
-            const fullRes = await axios.get(buildUrl(false), {
-              headers: { Authorization: `Bearer ${token}` },
-              signal: abortController.signal,
-              timeout: 45000,
-            });
-            if (reqIdRef.current === myId && !abortController.signal.aborted) {
-              applyPayload(fullRes.data);
-            }
-          } catch {}
-        }, 2000);
       } catch (e: any) {
         if (e.name === 'AbortError' || e.code === 'ERR_CANCELED') {
           return;

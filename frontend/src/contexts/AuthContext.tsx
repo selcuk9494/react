@@ -138,7 +138,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       document.cookie = `token=${access_token}; path=/; max-age=${30 * 24 * 60 * 60}`;
       axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
       await fetchUser(access_token);
-      // Once dashboard'a gec — prefetch + tum subeleri arka planda isit
+      // Once dashboard'a gec. Hazir kayit varsa ekran onu okur.
       router.push('/dashboard');
       const branchIdx =
         typeof user?.selected_branch === 'number'
@@ -166,9 +166,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             } catch {}
           }
         })
-        .catch(() => {});
-      void axios
-        .post(`${API_URL}/dashboard/warm-mine`, {}, { headers: authHdr, timeout: 5000 })
         .catch(() => {});
     } catch (e) {
       throw e;
