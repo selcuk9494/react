@@ -337,7 +337,8 @@ export class UsersService {
        FROM branches b
        JOIN user_branch_assignments uba ON uba.branch_id = b.id
        WHERE uba.user_id = $1
-       ORDER BY uba.created_at ASC, b.id ASC
+       GROUP BY b.id
+       ORDER BY MIN(uba.created_at) ASC, b.id ASC
        OFFSET $2 LIMIT 1`,
       [userId, idx],
     );

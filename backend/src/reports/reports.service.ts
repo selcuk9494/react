@@ -2655,20 +2655,40 @@ export class ReportsService {
     const requestedBranchId = Number(options?.branchId) || 0;
     let branch = this.resolveUserBranch(user);
     if (requestedBranchId > 0) {
-      const assigned = await this.loadAssignedBranch(
+      let assigned = await this.loadAssignedBranch(
         String(user?.id || ''),
         requestedBranchId,
       );
-      if (assigned) {
-        branch = assigned;
-        // resolve/getBranchPool user.branches uzerinden gider
-        user = {
-          ...user,
-          selected_branch: 0,
-          selected_branch_id: assigned.id,
-          branches: [assigned],
-        };
+      if (!assigned && user?.is_admin) {
+        try {
+          const pool = this.db.getMainPool();
+          const rows = await this.db.executeQuery(
+            pool,
+            `SELECT b.*,
+                    COALESCE(array_agg(k.kasa_no) FILTER (WHERE k.kasa_no IS NOT NULL), '{}') AS kasalar
+             FROM branches b
+             LEFT JOIN branch_kasas k ON k.branch_id = b.id
+             WHERE b.id = $1
+             GROUP BY b.id
+             LIMIT 1`,
+            [requestedBranchId],
+          );
+          assigned = rows?.[0] || null;
+        } catch {
+          assigned = null;
+        }
       }
+      if (!assigned || Number(assigned.id) !== requestedBranchId) {
+        throw new ForbiddenException('Bu şube için yetkiniz yok');
+      }
+      branch = assigned;
+      user = {
+        ...user,
+        selected_branch: 0,
+        selected_branch_id: assigned.id,
+        branches: [assigned],
+        _branch_id: assigned.id,
+      };
     }
     const branchId = Number(branch?.id) || 0;
     const cacheKey = this.cache.generateKey(

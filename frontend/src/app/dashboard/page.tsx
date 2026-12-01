@@ -281,7 +281,7 @@ export default function Dashboard() {
     const branchId = user?.selected_branch_id ?? user?.branches?.[branchIdx]?.id;
     const branchChanged = prevBranchRef.current !== branchIdx;
     const periodChanged = prevPeriodRef.current !== period;
-    const snapKey = `dashboard_snap_v1_${branchIdx}_${period}_${customStartDate || ''}_${customEndDate || ''}`;
+    const snapKey = `dashboard_snap_v2_${branchId ?? 'none'}_${period}_${customStartDate || ''}_${customEndDate || ''}`;
 
     // Onceki basarili cevabi aninda goster
     let hadSnap = false;
@@ -290,7 +290,10 @@ export default function Dashboard() {
         const raw = window.localStorage.getItem(snapKey);
         if (raw) {
           const snap = JSON.parse(raw);
-          if (snap && typeof snap === 'object') {
+          const snapBranch = snap?._branch_id;
+          const snapMatches =
+            snapBranch == null || String(snapBranch) === String(branchId ?? '');
+          if (snap && typeof snap === 'object' && snapMatches) {
             setData(snap);
             hadSnap = true;
             setIsOffline(false);
@@ -299,8 +302,8 @@ export default function Dashboard() {
       } catch {}
     }
 
-    // Sube degisirken eski veriyi SILME — yeni gelene kadar ekran bos/takili kalmasin
-    if (periodChanged && !branchChanged && !hadSnap) {
+    // Baska subenin rakami ekranda kalmasin. Yalnizca bu subenin kaydi gosterilir.
+    if ((branchChanged || periodChanged) && !hadSnap) {
       setData(null);
       setIsOffline(false);
     }
@@ -337,7 +340,10 @@ export default function Dashboard() {
       setData(payload);
       setIsOffline(false);
       try {
-        window.localStorage.setItem(snapKey, JSON.stringify(payload));
+        window.localStorage.setItem(
+          snapKey,
+          JSON.stringify({ ...payload, _branch_id: branchId }),
+        );
       } catch {}
     };
 
