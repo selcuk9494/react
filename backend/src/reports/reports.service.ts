@@ -2728,7 +2728,7 @@ export class ReportsService {
     }
 
     if (!forceLive) {
-      const cached = await this.cache.get(cacheKey);
+      const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
       if (cached) {
         return { ...cached, _branch_id: branchId };
       }
