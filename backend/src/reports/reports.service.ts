@@ -2719,6 +2719,7 @@ export class ReportsService {
       if (snap?.payload) {
         return {
           ...snap.payload,
+          _branch_id: branchId,
           _snapshot: true,
           _snapshot_age_ms: snap.ageMs,
           _snapshot_stale: snap.ageMs > SNAP_FRESH_MS,
@@ -2729,7 +2730,7 @@ export class ReportsService {
     if (!forceLive) {
       const cached = await this.cache.get(cacheKey);
       if (cached) {
-        return cached;
+        return { ...cached, _branch_id: branchId };
       }
     }
 
@@ -3113,7 +3114,7 @@ export class ReportsService {
     if (branchId > 0) {
       await this.db.saveDashboardSnapshot(branchId, snapPeriod, result);
     }
-    return result;
+    return { ...result, _branch_id: branchId };
   }
 
   async warmDashboardSnapshots(limit = 15) {

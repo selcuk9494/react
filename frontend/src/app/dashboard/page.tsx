@@ -49,6 +49,7 @@ interface DashboardData {
   kapali_adisyon_adet: number;
   iptal_adet: number;
   _branch_id?: number | null;
+  _branch_key?: string;
   dagilim?: {
     paket: {
       acik_adet: number;
@@ -261,10 +262,12 @@ export default function Dashboard() {
   const [isDataLoading, setIsDataLoading] = useState(true);
   const branchIdx = user?.selected_branch ?? 0;
   const branchId = user?.selected_branch_id ?? user?.branches?.[branchIdx]?.id ?? null;
-  const [paintedBranchId, setPaintedBranchId] = useState<number | null>(branchId);
-  if (paintedBranchId !== branchId) {
-    setPaintedBranchId(branchId);
+  const branchKey = `${branchIdx}:${branchId ?? ''}`;
+  const [paintedBranchKey, setPaintedBranchKey] = useState(branchKey);
+  if (paintedBranchKey !== branchKey) {
+    setPaintedBranchKey(branchKey);
     setData(null);
+    setIsDataLoading(true);
   }
 
   useEffect(() => {
@@ -296,8 +299,8 @@ export default function Dashboard() {
         const raw = window.localStorage.getItem(snapKey);
         if (raw) {
           const snap = JSON.parse(raw);
-          const snapMatches = String(snap?._branch_id ?? '') === String(branchId ?? '');
-          if (snap && typeof snap === 'object' && snapMatches && branchId != null) {
+          const snapMatches = snap?._branch_key === branchKey && branchId != null;
+          if (snap && typeof snap === 'object' && snapMatches) {
             setData(snap);
             hadSnap = true;
             setIsOffline(false);
@@ -341,12 +344,13 @@ export default function Dashboard() {
         setIsOffline(true);
         return;
       }
-      setData({ ...payload, _branch_id: branchId });
+      if (payload?._branch_id != null && String(payload._branch_id) !== String(branchId ?? '')) return;
+      setData({ ...payload, _branch_id: branchId, _branch_key: branchKey });
       setIsOffline(false);
       try {
         window.localStorage.setItem(
           snapKey,
-          JSON.stringify({ ...payload, _branch_id: branchId }),
+          JSON.stringify({ ...payload, _branch_id: branchId, _branch_key: branchKey }),
         );
       } catch {}
     };
@@ -418,7 +422,8 @@ export default function Dashboard() {
     return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(val);
   };
 
-  const showPlaceholder = !data || String(data._branch_id ?? '') !== String(branchId ?? '');
+  const shown = data && data._branch_key === branchKey ? data : null;
+  const showPlaceholder = !shown;
   const renderMoney = (val: number) => (showPlaceholder ? '...' : formatCurrency(val || 0));
   const renderCount = (val: number) => (showPlaceholder ? '...' : String(val || 0));
 
@@ -476,8 +481,8 @@ export default function Dashboard() {
   };
 
   const pieData = [
-    { name: 'Açık', value: data?.acik_adisyon_toplam || 0, color: '#6366f1' }, // Indigo-500
-    { name: 'Kapalı', value: data?.kapali_adisyon_toplam || 0, color: '#10b981' }, // Emerald-500
+    { name: 'Açık', value: shown?.acik_adisyon_toplam || 0, color: '#6366f1' }, // Indigo-500
+    { name: 'Kapalı', value: shown?.kapali_adisyon_toplam || 0, color: '#10b981' }, // Emerald-500
   ];
 
   if (canViewDashboard && loading && !data && !slowInitialLoad) {
@@ -814,8 +819,8 @@ export default function Dashboard() {
               </span>
             </div>
             {(() => {
-              const base = (data?.kapali_adisyon_toplam || 0) + (period === 'today' ? (data?.acik_adisyon_toplam || 0) : 0);
-              const grand = base + (data?.borca_atilan_toplam || 0);
+              const base = (shown?.kapali_adisyon_toplam || 0) + (period === 'today' ? (shown?.acik_adisyon_toplam || 0) : 0);
+              const grand = base + (shown?.borca_atilan_toplam || 0);
               const cls =
                 grand >= 100000000 ? "text-2xl" :
                 grand >= 1000000 ? "text-3xl" : "text-4xl";
@@ -824,8 +829,8 @@ export default function Dashboard() {
                   <div className="w-full">
                     {/* Auto-fit amount */}
                     <AutoFitText
-                      text={isDataLoading || !data ? '...' : formatCurrency(grand)}
-                      className={clsx("font-black mb-2 tracking-tight drop-shadow-lg transition-all", (isDataLoading || !data) && "opacity-50 animate-pulse")}
+                      text={!shown ? '...' : formatCurrency(grand)}
+                      className={clsx("font-black mb-2 tracking-tight drop-shadow-lg transition-all", !shown && "opacity-50 animate-pulse")}
                       maxPx={42}
                       minPx={22}
                     />
@@ -838,25 +843,25 @@ export default function Dashboard() {
                 </>
               );
             })()}
-            {!isDataLoading && data && ((data?.borca_atilan_toplam || 0) > 0 || (data?.odenmez_toplam || 0) > 0) && (
+            {shown && ((shown?.borca_atilan_toplam || 0) > 0 || (shown?.odenmez_toplam || 0) > 0) && (
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2 lg:justify-start">
-                {(data?.borca_atilan_toplam || 0) > 0 && (
+                {(shown?.borca_atilan_toplam || 0) > 0 && (
                   <div className={clsx(
                     "inline-flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-bold backdrop-blur-sm",
                     period === 'today' ? "bg-amber-500/90 text-white" : "bg-amber-400 text-amber-900"
                   )}>
                     <span>💰</span>
-                    {lang === 'tr' ? 'Borca Atılan' : 'Added to Debt'}: {formatCurrency(data.borca_atilan_toplam || 0)}
+                    {lang === 'tr' ? 'Borca Atılan' : 'Added to Debt'}: {formatCurrency(shown.borca_atilan_toplam || 0)}
                   </div>
                 )}
-                {(data?.odenmez_toplam || 0) > 0 && (
+                {(shown?.odenmez_toplam || 0) > 0 && (
                   <button
                     type="button"
                     onClick={() => navigateWithOverlay('/reports/unpayable')}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-bold bg-red-500/95 text-white"
                   >
                     <Ban className="w-4 h-4" />
-                    {lang === 'tr' ? 'Ödenmez' : 'Unpayable'}: {formatCurrency(data.odenmez_toplam || 0)}
+                    {lang === 'tr' ? 'Ödenmez' : 'Unpayable'}: {formatCurrency(shown.odenmez_toplam || 0)}
                   </button>
                 )}
               </div>
@@ -895,9 +900,9 @@ export default function Dashboard() {
                             <h3 className="text-gray-600 text-sm font-semibold">{t('open_orders')}</h3>
                           </div>
                           <p className="text-3xl font-black text-gray-900 tracking-tight">
-                              {renderMoney(data?.acik_adisyon_toplam || 0)}
+                              {renderMoney(shown?.acik_adisyon_toplam || 0)}
                           </p>
-                          <p className="text-xs text-gray-400 mt-1">{renderCount(data?.acik_adisyon_adet || 0)} {t('count_orders')}</p>
+                          <p className="text-xs text-gray-400 mt-1">{renderCount(shown?.acik_adisyon_adet || 0)} {t('count_orders')}</p>
                       </div>
                       {/* Mini Donut Chart */}
                       <div className="w-20 h-20">
@@ -905,8 +910,8 @@ export default function Dashboard() {
                               <PieChart>
                                   <Pie
                                       data={[
-                                          { name: t('order_type_adisyon'), value: data?.dagilim?.adisyon.acik_toplam || 0, color: '#f97316' },
-                                          { name: t('order_type_paket'), value: data?.dagilim?.paket.acik_toplam || 0, color: '#fbbf24' },
+                                          { name: t('order_type_adisyon'), value: shown?.dagilim?.adisyon.acik_toplam || 0, color: '#f97316' },
+                                          { name: t('order_type_paket'), value: shown?.dagilim?.paket.acik_toplam || 0, color: '#fbbf24' },
                                       ]}
                                       cx="50%"
                                       cy="50%"
@@ -941,23 +946,23 @@ export default function Dashboard() {
                               </div>
                               <div>
                                 <span className="text-xs font-bold text-orange-800 block">{t('order_type_adisyon')}</span>
-                                <span className="text-sm font-black text-gray-900">{renderMoney(data?.dagilim?.adisyon.acik_toplam || 0)}</span>
+                                <span className="text-sm font-black text-gray-900">{renderMoney(shown?.dagilim?.adisyon.acik_toplam || 0)}</span>
                               </div>
                           </div>
                           <div className="flex items-center gap-2">
                             <span className="text-xs text-orange-700 bg-white px-2.5 py-1 rounded-lg font-bold shadow-sm border border-orange-200">
-                                {renderCount(data?.dagilim?.adisyon.acik_adet || 0)} {t('piece')}
+                                {renderCount(shown?.dagilim?.adisyon.acik_adet || 0)} {t('piece')}
                             </span>
-                            {typeof data?.dagilim?.adisyon.acik_yuzde !== 'undefined' && (
+                            {typeof shown?.dagilim?.adisyon.acik_yuzde !== 'undefined' && (
                               <span className="text-[10px] text-white bg-orange-500 px-2 py-1 rounded-lg font-bold">
-                                %{data?.dagilim?.adisyon.acik_yuzde}
+                                %{shown?.dagilim?.adisyon.acik_yuzde}
                               </span>
                             )}
                             <ChevronRight className="w-4 h-4 text-orange-400" />
                           </div>
                       </div>
                       
-                      {(data?.dagilim?.paket.acik_toplam || 0) > 0 && (
+                      {(shown?.dagilim?.paket.acik_toplam || 0) > 0 && (
                           <div 
                           onClick={(e) => { e.stopPropagation(); navigateWithOverlay('/reports/orders/open?adtur=1'); }}
                               className="bg-gradient-to-r from-amber-50 to-yellow-50 rounded-2xl p-3 flex justify-between items-center cursor-pointer hover:from-amber-100 hover:to-yellow-100 transition-all border border-amber-200/50"
@@ -968,16 +973,16 @@ export default function Dashboard() {
                                   </div>
                                   <div>
                                     <span className="text-xs font-bold text-amber-800 block">{t('order_type_paket')}</span>
-                                    <span className="text-sm font-black text-gray-900">{renderMoney(data?.dagilim?.paket.acik_toplam || 0)}</span>
+                                    <span className="text-sm font-black text-gray-900">{renderMoney(shown?.dagilim?.paket.acik_toplam || 0)}</span>
                                   </div>
                               </div>
                               <div className="flex items-center gap-2">
                                 <span className="text-xs text-amber-700 bg-white px-2.5 py-1 rounded-lg font-bold shadow-sm border border-amber-200">
-                                    {renderCount(data?.dagilim?.paket.acik_adet || 0)} {t('piece')}
+                                    {renderCount(shown?.dagilim?.paket.acik_adet || 0)} {t('piece')}
                                 </span>
-                                {typeof data?.dagilim?.paket.acik_yuzde !== 'undefined' && (
+                                {typeof shown?.dagilim?.paket.acik_yuzde !== 'undefined' && (
                                   <span className="text-[10px] text-white bg-amber-500 px-2 py-1 rounded-lg font-bold">
-                                    %{data?.dagilim?.paket.acik_yuzde}
+                                    %{shown?.dagilim?.paket.acik_yuzde}
                                   </span>
                                 )}
                                 <ChevronRight className="w-4 h-4 text-amber-400" />
@@ -1009,13 +1014,13 @@ export default function Dashboard() {
                             <h3 className="text-gray-600 text-sm font-semibold">{t('closed_orders')}</h3>
                           </div>
                           <p className="text-3xl font-black text-gray-900 tracking-tight">
-                              {renderMoney(data?.kapali_adisyon_toplam || 0)}
+                              {renderMoney(shown?.kapali_adisyon_toplam || 0)}
                           </p>
                           <div className="flex items-center gap-2 mt-2">
-                            <span className="text-xs text-gray-400">{renderCount(data?.kapali_adisyon_adet || 0)} {t('count_orders')}</span>
+                            <span className="text-xs text-gray-400">{renderCount(shown?.kapali_adisyon_adet || 0)} {t('count_orders')}</span>
                             <span className="bg-gradient-to-r from-rose-500 to-pink-500 text-white text-[10px] font-bold px-2 py-1 rounded-lg inline-flex items-center gap-1 shadow-sm">
                                 <Tag className="w-3 h-3" />
-                                -{renderMoney(data?.kapali_iskonto_toplam || 0)}
+                                -{renderMoney(shown?.kapali_iskonto_toplam || 0)}
                             </span>
                           </div>
                       </div>
@@ -1025,9 +1030,9 @@ export default function Dashboard() {
                             <PieChart>
                                 <Pie
                                     data={[
-                                        { name: t('order_type_adisyon'), value: data?.dagilim?.adisyon.kapali_toplam || 0, color: '#10b981' },
-                                        { name: t('order_type_paket'), value: data?.dagilim?.paket.kapali_toplam || 0, color: '#fbbf24' },
-                                        { name: t('order_type_hizli'), value: data?.dagilim?.hizli?.kapali_toplam || 0, color: '#ec4899' },
+                                        { name: t('order_type_adisyon'), value: shown?.dagilim?.adisyon.kapali_toplam || 0, color: '#10b981' },
+                                        { name: t('order_type_paket'), value: shown?.dagilim?.paket.kapali_toplam || 0, color: '#fbbf24' },
+                                        { name: t('order_type_hizli'), value: shown?.dagilim?.hizli?.kapali_toplam || 0, color: '#ec4899' },
                                     ]}
                                     cx="50%"
                                     cy="50%"
@@ -1063,29 +1068,29 @@ export default function Dashboard() {
                             </div>
                             <div>
                               <span className="text-xs font-bold text-emerald-800 block">{t('order_type_adisyon')}</span>
-                              <span className="text-sm font-black text-gray-900">{renderMoney(data?.dagilim?.adisyon.kapali_toplam || 0)}</span>
-                              {(data?.dagilim?.adisyon.kapali_iskonto || 0) > 0 && (
+                              <span className="text-sm font-black text-gray-900">{renderMoney(shown?.dagilim?.adisyon.kapali_toplam || 0)}</span>
+                              {(shown?.dagilim?.adisyon.kapali_iskonto || 0) > 0 && (
                                 <span className="mt-1 inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700">
                                   <Tag className="w-3 h-3" />
-                                  {t('discount')}: -{renderMoney(data?.dagilim?.adisyon.kapali_iskonto || 0)}
+                                  {t('discount')}: -{renderMoney(shown?.dagilim?.adisyon.kapali_iskonto || 0)}
                                 </span>
                               )}
                             </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs text-emerald-700 bg-white px-2.5 py-1 rounded-lg font-bold shadow-sm border border-emerald-200">
-                              {renderCount(data?.dagilim?.adisyon.kapali_adet || 0)} {t('piece')}
+                              {renderCount(shown?.dagilim?.adisyon.kapali_adet || 0)} {t('piece')}
                           </span>
-                          {typeof data?.dagilim?.adisyon.kapali_yuzde !== 'undefined' && (
+                          {typeof shown?.dagilim?.adisyon.kapali_yuzde !== 'undefined' && (
                             <span className="text-[10px] text-white bg-emerald-500 px-2 py-1 rounded-lg font-bold">
-                              %{data?.dagilim?.adisyon.kapali_yuzde}
+                              %{shown?.dagilim?.adisyon.kapali_yuzde}
                             </span>
                           )}
                           <ChevronRight className="w-4 h-4 text-emerald-400" />
                         </div>
                     </div>
 
-                    {(data?.dagilim?.paket.kapali_toplam || 0) > 0 && (
+                    {(shown?.dagilim?.paket.kapali_toplam || 0) > 0 && (
                         <div 
                         onClick={(e) => { e.stopPropagation(); navigateWithOverlay('/reports/orders/closed?adtur=1'); }}
                             className="bg-gradient-to-r from-amber-50 to-yellow-50 rounded-2xl p-3 flex justify-between items-center cursor-pointer hover:from-amber-100 hover:to-yellow-100 transition-all border border-amber-200/50"
@@ -1096,22 +1101,22 @@ export default function Dashboard() {
                                 </div>
                                 <div>
                                   <span className="text-xs font-bold text-amber-800 block">{t('order_type_paket')}</span>
-                                  <span className="text-sm font-black text-gray-900">{renderMoney(data?.dagilim?.paket.kapali_toplam || 0)}</span>
-                                  {(data?.dagilim?.paket.kapali_iskonto || 0) > 0 && (
+                                  <span className="text-sm font-black text-gray-900">{renderMoney(shown?.dagilim?.paket.kapali_toplam || 0)}</span>
+                                  {(shown?.dagilim?.paket.kapali_iskonto || 0) > 0 && (
                                     <span className="mt-1 inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700">
                                       <Tag className="w-3 h-3" />
-                                      {t('discount')}: -{renderMoney(data?.dagilim?.paket.kapali_iskonto || 0)}
+                                      {t('discount')}: -{renderMoney(shown?.dagilim?.paket.kapali_iskonto || 0)}
                                     </span>
                                   )}
                                 </div>
                             </div>
                             <div className="flex items-center gap-2">
                               <span className="text-xs text-amber-700 bg-white px-2.5 py-1 rounded-lg font-bold shadow-sm border border-amber-200">
-                                  {renderCount(data?.dagilim?.paket.kapali_adet || 0)} {t('piece')}
+                                  {renderCount(shown?.dagilim?.paket.kapali_adet || 0)} {t('piece')}
                               </span>
-                              {typeof data?.dagilim?.paket.kapali_yuzde !== 'undefined' && (
+                              {typeof shown?.dagilim?.paket.kapali_yuzde !== 'undefined' && (
                                 <span className="text-[10px] text-white bg-amber-500 px-2 py-1 rounded-lg font-bold">
-                                  %{data?.dagilim?.paket.kapali_yuzde}
+                                  %{shown?.dagilim?.paket.kapali_yuzde}
                                 </span>
                               )}
                               <ChevronRight className="w-4 h-4 text-amber-400" />
@@ -1119,7 +1124,7 @@ export default function Dashboard() {
                         </div>
                     )}
 
-                    {(data?.dagilim?.hizli?.kapali_toplam || 0) > 0 && (
+                    {(shown?.dagilim?.hizli?.kapali_toplam || 0) > 0 && (
                         <div 
                             onClick={(e) => { e.stopPropagation(); navigateWithOverlay('/reports/orders/closed?adtur=3'); }}
                             className="bg-gradient-to-r from-pink-50 to-rose-50 rounded-2xl p-3 flex justify-between items-center cursor-pointer hover:from-pink-100 hover:to-rose-100 transition-all border border-pink-200/50"
@@ -1130,22 +1135,22 @@ export default function Dashboard() {
                                 </div>
                                 <div>
                                   <span className="text-xs font-bold text-pink-800 block">{t('order_type_hizli')}</span>
-                                  <span className="text-sm font-black text-gray-900">{renderMoney(data?.dagilim?.hizli?.kapali_toplam || 0)}</span>
-                                  {((data?.dagilim?.hizli?.kapali_iskonto) || 0) > 0 && (
+                                  <span className="text-sm font-black text-gray-900">{renderMoney(shown?.dagilim?.hizli?.kapali_toplam || 0)}</span>
+                                  {((shown?.dagilim?.hizli?.kapali_iskonto) || 0) > 0 && (
                                     <span className="mt-1 inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700">
                                       <Tag className="w-3 h-3" />
-                                      {t('discount')}: -{renderMoney(data?.dagilim?.hizli?.kapali_iskonto || 0)}
+                                      {t('discount')}: -{renderMoney(shown?.dagilim?.hizli?.kapali_iskonto || 0)}
                                     </span>
                                   )}
                                 </div>
                             </div>
                             <div className="flex items-center gap-2">
                               <span className="text-xs text-pink-700 bg-white px-2.5 py-1 rounded-lg font-bold shadow-sm border border-pink-200">
-                                  {renderCount(data?.dagilim?.hizli?.kapali_adet || 0)} {t('piece')}
+                                  {renderCount(shown?.dagilim?.hizli?.kapali_adet || 0)} {t('piece')}
                               </span>
-                              {typeof data?.dagilim?.hizli?.kapali_yuzde !== 'undefined' && (
+                              {typeof shown?.dagilim?.hizli?.kapali_yuzde !== 'undefined' && (
                                 <span className="text-[10px] text-white bg-pink-500 px-2 py-1 rounded-lg font-bold">
-                                  %{data?.dagilim?.hizli?.kapali_yuzde}
+                                  %{shown?.dagilim?.hizli?.kapali_yuzde}
                                 </span>
                               )}
                               <ChevronRight className="w-4 h-4 text-pink-400" />
@@ -1157,7 +1162,7 @@ export default function Dashboard() {
               </div>
             </div>
             )}
-            {(data?.odenmez_toplam || 0) > 0 && (
+            {(shown?.odenmez_toplam || 0) > 0 && (
             <div
                 onClick={() => navigateWithOverlay('/reports/unpayable')}
                 className="bg-white p-5 rounded-[24px] border border-red-100 shadow-lg shadow-red-100/50 cursor-pointer hover:shadow-xl hover:border-red-200 transition-all duration-300 relative overflow-hidden group lg:rounded-xl lg:border-slate-200 lg:shadow-sm lg:hover:shadow-md"
@@ -1171,10 +1176,10 @@ export default function Dashboard() {
                     <h3 className="text-gray-600 text-sm font-semibold">{t('unpayable_report')}</h3>
                   </div>
                   <p className="text-3xl font-black text-red-700 tracking-tight">
-                    {isDataLoading || !data ? '...' : formatCurrency(data.odenmez_toplam || 0)}
+                    {!shown ? '...' : formatCurrency(shown.odenmez_toplam || 0)}
                   </p>
                   <span className="text-xs text-gray-400 mt-2 inline-block">
-                    {data?.odenmez_adet || 0} {t('count_orders')}
+                    {shown?.odenmez_adet || 0} {t('count_orders')}
                   </span>
                   <p className="text-[11px] text-red-500 font-semibold mt-2">
                     {lang === 'tr' ? 'Ciroya dahil edilmedi' : 'Not included in revenue'}
