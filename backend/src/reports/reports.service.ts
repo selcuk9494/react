@@ -2759,11 +2759,16 @@ export class ReportsService {
         ? `custom:${startDate}:${endDate}`
         : period || 'today';
 
-    // Hazir kayit varsa tek okuma ile don. Kullanici istegi subeye baglanmaz
-    // ve arkada canli sorgu baslatmaz; ikisi de fonksiyonu saniyelerce acik tutar.
-    // Kaydi sube ajani yazar.
+    // 90 sn'den yeni kayit hemen doner. Daha eskisi subeden okunur;
+    // yoksa IP'li subelerin raporu geceki satirda kalir.
     const forceLive = !!options?.forceLive;
     const SNAP_FRESH_MS = 90_000;
+    let fallbackSnap: {
+      payload: any;
+      writtenMs: number;
+      ageMs: number;
+      expired: boolean;
+    } | null = null;
     if (!forceLive && branchId > 0) {
       const snap = await this.db.getDashboardSnapshot(branchId, snapPeriod);
       if (snap?.payload) {
@@ -2772,27 +2777,41 @@ export class ReportsService {
           writtenAt && !Number.isNaN(writtenAt.getTime())
             ? writtenAt.getTime()
             : NaN;
-        // Bugun anahtari gece silinmez. Is gunu (kapanis saati) baslamadan
-        // once yazilmis ciroyu bugunun satisi diye gosterme. Subeye baglanma.
+        const dayStart = this.businessDayStartMs(this.branchClosingHour(branch));
         const expired =
           snapPeriod === 'today' &&
-          (!Number.isFinite(writtenMs) ||
-            writtenMs < this.businessDayStartMs(this.branchClosingHour(branch)));
-        return {
-          ...(expired ? this.emptyDashboardFigures() : snap.payload),
-          _branch_id: branchId,
-          _snapshot: true,
-          _snapshot_expired: expired || undefined,
-          _snapshot_age_ms: snap.ageMs,
-          _snapshot_at: Number.isFinite(writtenMs)
-            ? new Date(writtenMs).toISOString()
-            : undefined,
-          _snapshot_stale: snap.ageMs > SNAP_FRESH_MS || expired,
+          (!Number.isFinite(writtenMs) || writtenMs < dayStart);
+        const yesterdayReady =
+          snapPeriod === 'yesterday' &&
+          Number.isFinite(writtenMs) &&
+          writtenMs >= dayStart;
+        const fresh = Number.isFinite(writtenMs) && snap.ageMs <= SNAP_FRESH_MS;
+        const usable =
+          snapPeriod === 'yesterday'
+            ? yesterdayReady
+            : snapPeriod === 'today'
+              ? !expired && fresh
+              : fresh;
+        if (usable) {
+          return {
+            ...snap.payload,
+            _branch_id: branchId,
+            _snapshot: true,
+            _snapshot_age_ms: snap.ageMs,
+            _snapshot_at: new Date(writtenMs).toISOString(),
+            _snapshot_stale: false,
+          };
+        }
+        fallbackSnap = {
+          payload: snap.payload,
+          writtenMs,
+          ageMs: snap.ageMs,
+          expired,
         };
       }
     }
 
-    if (!forceLive) {
+    if (!forceLive && !fallbackSnap) {
       const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
       if (cached) {
         return { ...cached, _branch_id: branchId };
@@ -2854,6 +2873,7 @@ export class ReportsService {
       },
     };
 
+    let liveOk = false;
     try {
       const { pool, kasa_nos, closingHour } = await this.getBranchPool(user);
       const w = this.getPeriodWindow(period, closingHour, startDate, endDate);
@@ -3173,7 +3193,32 @@ export class ReportsService {
           toplam: cashReport.totals.toplam || 0,
         };
       }
+      liveOk = true;
     } catch {}
+
+    if (!liveOk) {
+      if (fallbackSnap) {
+        const when = Number.isFinite(fallbackSnap.writtenMs)
+          ? new Date(fallbackSnap.writtenMs).toISOString()
+          : undefined;
+        return {
+          ...(fallbackSnap.expired
+            ? this.emptyDashboardFigures()
+            : fallbackSnap.payload),
+          _branch_id: branchId,
+          _snapshot: true,
+          _snapshot_expired: fallbackSnap.expired || undefined,
+          _snapshot_age_ms: fallbackSnap.ageMs,
+          _snapshot_at: when,
+          _snapshot_stale: true,
+        };
+      }
+      return {
+        ...result,
+        _branch_id: branchId,
+        _snapshot_at: new Date().toISOString(),
+      };
+    }
 
     await this.cache.set(cacheKey, result, cacheTTL);
     if (branchId > 0) {
