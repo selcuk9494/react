@@ -2717,11 +2717,16 @@ export class ReportsService {
     if (!forceLive && branchId > 0) {
       const snap = await this.db.getDashboardSnapshot(branchId, snapPeriod);
       if (snap?.payload) {
+        const writtenAt = snap.updatedAt ? new Date(snap.updatedAt) : null;
         return {
           ...snap.payload,
           _branch_id: branchId,
           _snapshot: true,
           _snapshot_age_ms: snap.ageMs,
+          _snapshot_at:
+            writtenAt && !Number.isNaN(writtenAt.getTime())
+              ? writtenAt.toISOString()
+              : undefined,
           _snapshot_stale: snap.ageMs > SNAP_FRESH_MS,
         };
       }
@@ -3114,7 +3119,11 @@ export class ReportsService {
     if (branchId > 0) {
       await this.db.saveDashboardSnapshot(branchId, snapPeriod, result);
     }
-    return { ...result, _branch_id: branchId };
+    return {
+      ...result,
+      _branch_id: branchId,
+      _snapshot_at: new Date().toISOString(),
+    };
   }
 
   async warmDashboardSnapshots(limit = 15) {

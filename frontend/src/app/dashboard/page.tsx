@@ -50,6 +50,8 @@ interface DashboardData {
   iptal_adet: number;
   _branch_id?: number | null;
   _branch_key?: string;
+  _snapshot_at?: string;
+  _snapshot_age_ms?: number;
   dagilim?: {
     paket: {
       acik_adet: number;
@@ -424,6 +426,23 @@ export default function Dashboard() {
 
   const shown = data && data._branch_key === branchKey ? data : null;
   const showPlaceholder = !shown;
+  const snapshotWrittenLabel = (() => {
+    const raw = shown?._snapshot_at;
+    const fromIso = raw ? new Date(raw) : null;
+    const fromAge =
+      shown?._snapshot_age_ms != null
+        ? new Date(Date.now() - Number(shown._snapshot_age_ms))
+        : null;
+    const when = fromIso && !Number.isNaN(fromIso.getTime()) ? fromIso : fromAge;
+    if (!when || Number.isNaN(when.getTime())) return null;
+    return when.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-GB', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  })();
   const renderMoney = (val: number) => (showPlaceholder ? '...' : formatCurrency(val || 0));
   const renderCount = (val: number) => (showPlaceholder ? '...' : String(val || 0));
 
@@ -840,6 +859,11 @@ export default function Dashboard() {
                     {t('open_closed_total')}
                     <span className="w-1.5 h-1.5 bg-emerald-200 rounded-full"></span>
                   </p>
+                  {snapshotWrittenLabel && (
+                    <p className="mt-2 text-xs font-medium text-emerald-50/90">
+                      {lang === 'tr' ? 'Buluta son yazılma' : 'Last saved to cloud'}: {snapshotWrittenLabel}
+                    </p>
+                  )}
                 </>
               );
             })()}
