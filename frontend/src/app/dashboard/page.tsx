@@ -36,6 +36,31 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recha
 import { getApiUrl } from '@/utils/api';
 import AutoFitText from '@/components/AutoFitText';
 
+function istanbulBusinessStartMs(closingHour: number) {
+  const safe = Number.isFinite(closingHour)
+    ? Math.min(23, Math.max(0, Math.floor(closingHour)))
+    : 6;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const num = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  let year = num('year');
+  let month = num('month');
+  let day = num('day');
+  if (num('hour') < safe) {
+    const prev = new Date(Date.UTC(year, month - 1, day) - 24 * 60 * 60 * 1000);
+    year = prev.getUTCFullYear();
+    month = prev.getUTCMonth() + 1;
+    day = prev.getUTCDate();
+  }
+  return Date.UTC(year, month - 1, day, safe - 3, 0, 0, 0);
+}
+
 interface DashboardData {
   acik_adisyon_toplam: number;
   kapali_adisyon_toplam: number;
@@ -52,6 +77,7 @@ interface DashboardData {
   _branch_key?: string;
   _snapshot_at?: string;
   _snapshot_age_ms?: number;
+  _snapshot_expired?: boolean;
   dagilim?: {
     paket: {
       acik_adet: number;
@@ -302,7 +328,19 @@ export default function Dashboard() {
         if (raw) {
           const snap = JSON.parse(raw);
           const snapMatches = snap?._branch_key === branchKey && branchId != null;
-          if (snap && typeof snap === 'object' && snapMatches) {
+          let snapCurrent = true;
+          if (period === 'today' && snap && typeof snap === 'object') {
+            const closing = Number(user?.branches?.[branchIdx]?.closing_hour);
+            const start = istanbulBusinessStartMs(Number.isFinite(closing) ? closing : 6);
+            const written = snap._snapshot_at ? new Date(snap._snapshot_at).getTime() : NaN;
+            snapCurrent = Number.isFinite(written) && written >= start;
+          }
+          if (
+            snap &&
+            typeof snap === 'object' &&
+            snapMatches &&
+            (snapCurrent || snap._snapshot_expired)
+          ) {
             setData(snap);
             hadSnap = true;
             setIsOffline(false);
@@ -426,6 +464,7 @@ export default function Dashboard() {
 
   const shown = data && data._branch_key === branchKey ? data : null;
   const showPlaceholder = !shown;
+  const figuresExpired = !!shown?._snapshot_expired;
   const snapshotWrittenLabel = (() => {
     const raw = shown?._snapshot_at;
     const fromIso = raw ? new Date(raw) : null;
@@ -667,17 +706,21 @@ export default function Dashboard() {
             <div className={clsx(
                 "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold shadow-sm transition-all",
                 isDataLoading ? "bg-blue-50 text-blue-600 border border-blue-200" :
+                figuresExpired ? "bg-amber-50 text-amber-700 border border-amber-200" :
                 isOffline ? "bg-red-50 text-red-600 border border-red-200" : 
                 "bg-emerald-50 text-emerald-600 border border-emerald-200"
             )}>
                 <div className={clsx(
                   "w-2 h-2 rounded-full", 
                   isDataLoading ? "bg-blue-500 animate-ping" :
+                  figuresExpired ? "bg-amber-500" :
                   isOffline ? "bg-red-500" : "bg-emerald-500 animate-pulse"
                 )}></div>
                 <span>
                   {isDataLoading 
                     ? (lang === 'tr' ? 'Yükleniyor...' : 'Loading...') 
+                    : figuresExpired
+                    ? (lang === 'tr' ? 'Eski kayıt' : 'Old record')
                     : isOffline 
                     ? (lang === 'tr' ? 'Bağlantı Yok' : 'No Connection') 
                     : t('online')}
@@ -862,6 +905,13 @@ export default function Dashboard() {
                   {snapshotWrittenLabel && (
                     <p className="mt-2 text-xs font-medium text-emerald-50/90">
                       {lang === 'tr' ? 'Buluta son yazılma' : 'Last saved to cloud'}: {snapshotWrittenLabel}
+                    </p>
+                  )}
+                  {figuresExpired && (
+                    <p className="mt-1 text-xs font-semibold text-white">
+                      {lang === 'tr'
+                        ? 'Bu kayıt bugünün iş gününden önce. Dünün satışı bugüne yazılmıyor.'
+                        : 'This record is from before today’s business day. Yesterday’s sales are not shown as today.'}
                     </p>
                   )}
                 </>

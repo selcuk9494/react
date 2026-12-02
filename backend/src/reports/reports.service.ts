@@ -2620,6 +2620,56 @@ export class ReportsService {
     return branch || null;
   }
 
+  private branchClosingHour(branch: any): number {
+    const raw = branch?.closing_hour;
+    const n = typeof raw === 'number' ? raw : parseInt(String(raw ?? ''), 10);
+    if (!Number.isFinite(n)) return 6;
+    return Math.min(23, Math.max(0, Math.floor(n)));
+  }
+
+  /** Is gunu baslangici, Europe/Istanbul (UTC+3) duvar saati. */
+  private businessDayStartMs(closingHour: number): number {
+    const safe = this.branchClosingHour({ closing_hour: closingHour });
+    const biz = this.getBusinessDayDate(safe, 'today');
+    const [y, m, d] = biz.split('-').map((part) => Number(part));
+    return Date.UTC(y, (m || 1) - 1, d || 1, safe - 3, 0, 0, 0);
+  }
+
+  private emptyDashboardFigures() {
+    const dag = () => ({
+      acik_adet: 0,
+      acik_toplam: 0,
+      kapali_adet: 0,
+      kapali_toplam: 0,
+      kapali_iskonto: 0,
+      toplam_adet: 0,
+      toplam_tutar: 0,
+      acik_yuzde: 0,
+      kapali_yuzde: 0,
+    });
+    return {
+      acik_adisyon_toplam: 0,
+      kapali_adisyon_toplam: 0,
+      kapali_iskonto_toplam: 0,
+      iptal_toplam: 0,
+      borca_atilan_toplam: 0,
+      borca_atilan_adet: 0,
+      odenmez_toplam: 0,
+      odenmez_adet: 0,
+      acik_adisyon_adet: 0,
+      kapali_adisyon_adet: 0,
+      iptal_adet: 0,
+      kasa_raporu: {
+        nakit: 0,
+        kredi_karti: 0,
+        yemek_karti: 0,
+        diger: 0,
+        toplam: 0,
+      },
+      dagilim: { paket: dag(), adisyon: dag(), hizli: dag() },
+    };
+  }
+
   /** Kullanicinin atali oldugu subeyi id ile getir (sube gecisinde JWT lite gecikmesine karsi). */
   private async loadAssignedBranch(userId: string, branchId: number) {
     if (!userId || !branchId) return null;
@@ -2718,16 +2768,26 @@ export class ReportsService {
       const snap = await this.db.getDashboardSnapshot(branchId, snapPeriod);
       if (snap?.payload) {
         const writtenAt = snap.updatedAt ? new Date(snap.updatedAt) : null;
+        const writtenMs =
+          writtenAt && !Number.isNaN(writtenAt.getTime())
+            ? writtenAt.getTime()
+            : NaN;
+        // Bugun anahtari gece silinmez. Is gunu (kapanis saati) baslamadan
+        // once yazilmis ciroyu bugunun satisi diye gosterme. Subeye baglanma.
+        const expired =
+          snapPeriod === 'today' &&
+          (!Number.isFinite(writtenMs) ||
+            writtenMs < this.businessDayStartMs(this.branchClosingHour(branch)));
         return {
-          ...snap.payload,
+          ...(expired ? this.emptyDashboardFigures() : snap.payload),
           _branch_id: branchId,
           _snapshot: true,
+          _snapshot_expired: expired || undefined,
           _snapshot_age_ms: snap.ageMs,
-          _snapshot_at:
-            writtenAt && !Number.isNaN(writtenAt.getTime())
-              ? writtenAt.toISOString()
-              : undefined,
-          _snapshot_stale: snap.ageMs > SNAP_FRESH_MS,
+          _snapshot_at: Number.isFinite(writtenMs)
+            ? new Date(writtenMs).toISOString()
+            : undefined,
+          _snapshot_stale: snap.ageMs > SNAP_FRESH_MS || expired,
         };
       }
     }
